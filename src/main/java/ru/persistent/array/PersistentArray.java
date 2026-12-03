@@ -21,8 +21,7 @@ import java.util.Comparator;
  *
  * @param <E> element type
  */
-public final class PersistentArray<E> extends AbstractList<E>
-        implements PersistentList<E>, RandomAccess {
+public final class PersistentArray<E> extends AbstractList<E> implements PersistentList<E>, RandomAccess {
     private final ArrayStorage<E> storage;
     private final long version;
 
@@ -47,9 +46,13 @@ public final class PersistentArray<E> extends AbstractList<E>
      */
     @SafeVarargs
     public static <E> PersistentArray<E> of(E... elements) {
-        if (elements == null) throw new NullPointerException("elements");
+        if (elements == null) {
+            throw new NullPointerException("elements");
+        }
         ArrayStorage<E> storage = new ArrayStorage<>(Math.max(8, elements.length), elements.length);
-        for (int i = 0; i < elements.length; i++) storage.writeCell(i, 0L, elements[i]);
+        for (int i = 0; i < elements.length; i++) {
+            storage.writeCell(i, 0L, elements[i]);
+        }
         return new PersistentArray<>(storage, 0L);
     }
 
@@ -58,10 +61,14 @@ public final class PersistentArray<E> extends AbstractList<E>
      *
      * @return version number
      */
-    public long version() { return version; }
+    public long version() {
+        return version;
+    }
 
     /** {@inheritDoc} */
-    @Override public int size() { return storage.sizeAt(version); }
+    @Override public int size() {
+        return storage.sizeAt(version);
+    }
 
     /** {@inheritDoc} */
     @Override public E get(int index) {
@@ -122,37 +129,82 @@ public final class PersistentArray<E> extends AbstractList<E>
         }
     }
     private void checkElementIndex(int index) {
-        if (index < 0 || index >= size()) throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        if (index < 0 || index >= size()) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        }
     }
     private void checkPositionIndex(int index) {
-        if (index < 0 || index > size()) throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        if (index < 0 || index > size()) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        }
     }
 
     // Standard List mutation methods are deliberately unsupported.
-    @Override public boolean add(E e) { throw readOnly(); }
-    @Override public void add(int index, E element) { throw readOnly(); }
-    @Override public E set(int index, E element) { throw readOnly(); }
-    @Override public E remove(int index) { throw readOnly(); }
-    @Override public boolean remove(Object o) { throw readOnly(); }
-    @Override public boolean addAll(Collection<? extends E> c) { throw readOnly(); }
-    @Override public boolean addAll(int index, Collection<? extends E> c) { throw readOnly(); }
-    @Override public boolean removeAll(Collection<?> c) { throw readOnly(); }
-    @Override public boolean retainAll(Collection<?> c) { throw readOnly(); }
-    @Override public void clear() { throw readOnly(); }
-    @Override public boolean removeIf(Predicate<? super E> filter) { throw readOnly(); }
-    @Override public void replaceAll(UnaryOperator<E> operator) { throw readOnly(); }
-    @Override public void sort(Comparator<? super E> c) { throw readOnly(); }
+    @Override public boolean add(E e) {
+        throw readOnly();
+    }
+
+    @Override public void add(int index, E element) {
+        throw readOnly();
+    }
+
+    @Override public E set(int index, E element) {
+        throw readOnly();
+    }
+
+    @Override public E remove(int index) {
+        throw readOnly();
+    }
+
+    @Override public boolean remove(Object o) {
+        throw readOnly();
+    }
+
+    @Override public boolean addAll(Collection<? extends E> c) {
+        throw readOnly();
+    }
+
+    @Override public boolean addAll(int index, Collection<? extends E> c) {
+        throw readOnly();
+    }
+
+    @Override public boolean removeAll(Collection<?> c) {
+        throw readOnly();
+    }
+
+    @Override public boolean retainAll(Collection<?> c) {
+        throw readOnly();
+    }
+
+    @Override public void clear() {
+        throw readOnly();
+    }
+
+    @Override public boolean removeIf(Predicate<? super E> filter) {
+        throw readOnly();
+    }
+
+    @Override public void replaceAll(UnaryOperator<E> operator) {
+        throw readOnly();
+    }
+
+    @Override public void sort(Comparator<? super E> c) {
+        throw readOnly();
+    }
 
     @Override public ListIterator<E> listIterator(int start) {
         if (start < 0 || start > size()) throw new IndexOutOfBoundsException("Index: " + start);
         return new ReadOnlyIterator(start);
     }
 
-    @Override public java.util.Iterator<E> iterator() { return listIterator(0); }
+    @Override public java.util.Iterator<E> iterator() {
+        return listIterator(0);
+    }
 
     @Override public java.util.List<E> subList(int fromIndex, int toIndex) {
-        if (fromIndex < 0 || toIndex > size() || fromIndex > toIndex)
+        if (fromIndex < 0 || toIndex > size() || fromIndex > toIndex) {
             throw new IndexOutOfBoundsException("Range: " + fromIndex + ".." + toIndex);
+        }
         return new ReadOnlySubList(fromIndex, toIndex);
     }
 
@@ -162,46 +214,125 @@ public final class PersistentArray<E> extends AbstractList<E>
 
     private final class ReadOnlyIterator implements ListIterator<E> {
         private int cursor;
-        ReadOnlyIterator(int start) { cursor = start; }
-        @Override public boolean hasNext() { return cursor < size(); }
+
+        ReadOnlyIterator(int start) {
+            cursor = start;
+        }
+
+        @Override public boolean hasNext() {
+            return cursor < size();
+        }
+
         @Override public E next() {
-            if (!hasNext()) throw new NoSuchElementException();
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
             return get(cursor++);
         }
-        @Override public boolean hasPrevious() { return cursor > 0; }
+
+        @Override public boolean hasPrevious() {
+            return cursor > 0;
+        }
+
         @Override public E previous() {
-            if (!hasPrevious()) throw new NoSuchElementException();
+            if (!hasPrevious()){
+                throw new NoSuchElementException();
+            }
             return get(--cursor);
         }
-        @Override public int nextIndex() { return cursor; }
-        @Override public int previousIndex() { return cursor - 1; }
-        @Override public void remove() { throw readOnly(); }
-        @Override public void set(E e) { throw readOnly(); }
-        @Override public void add(E e) { throw readOnly(); }
+
+        @Override public int nextIndex() {
+            return cursor;
+        }
+
+        @Override public int previousIndex() {
+            return cursor - 1;
+        }
+
+        @Override public void remove() {
+            throw readOnly();
+        }
+
+        @Override public void set(E e) {
+            throw readOnly();
+        }
+
+        @Override public void add(E e) {
+            throw readOnly();
+        }
     }
 
     private final class ReadOnlySubList extends AbstractList<E> implements RandomAccess {
         private final int from;
         private final int to;
-        ReadOnlySubList(int from, int to) { this.from = from; this.to = to; }
+
+        ReadOnlySubList(int from, int to) {
+            this.from = from;
+            this.to = to;
+        }
+
         /** {@inheritDoc} */
-    @Override public E get(int index) {
-            if (index < 0 || index >= size()) throw new IndexOutOfBoundsException(index);
+        @Override public E get(int index) {
+            if (index < 0 || index >= size()){
+                throw new IndexOutOfBoundsException(index);
+            }
             return PersistentArray.this.get(from + index);
         }
-        @Override public int size() { return to - from; }
-        @Override public E set(int index, E element) { throw readOnly(); }
-        @Override public void add(int index, E element) { throw readOnly(); }
-        @Override public E remove(int index) { throw readOnly(); }
-        @Override public boolean add(E e) { throw readOnly(); }
-        @Override public boolean addAll(Collection<? extends E> c) { throw readOnly(); }
-        @Override public boolean addAll(int index, Collection<? extends E> c) { throw readOnly(); }
-        @Override public boolean remove(Object o) { throw readOnly(); }
-        @Override public boolean removeAll(Collection<?> c) { throw readOnly(); }
-        @Override public boolean retainAll(Collection<?> c) { throw readOnly(); }
-        @Override public void clear() { throw readOnly(); }
-        @Override public boolean removeIf(Predicate<? super E> filter) { throw readOnly(); }
-        @Override public void replaceAll(UnaryOperator<E> operator) { throw readOnly(); }
-        @Override public void sort(Comparator<? super E> c) { throw readOnly(); }
+
+        @Override public int size() {
+            return to - from;
+        }
+
+        @Override public E set(int index, E element) {
+            throw readOnly();
+        }
+
+        @Override public void add(int index, E element) {
+            throw readOnly();
+        }
+
+        @Override public E remove(int index) {
+            throw readOnly();
+        }
+
+        @Override public boolean add(E e) {
+            throw readOnly();
+        }
+
+        @Override public boolean addAll(Collection<? extends E> c) {
+            throw readOnly();
+        }
+
+        @Override public boolean addAll(int index, Collection<? extends E> c) {
+            throw readOnly();
+        }
+
+        @Override public boolean remove(Object o) {
+            throw readOnly();
+        }
+
+        @Override public boolean removeAll(Collection<?> c) {
+            throw readOnly();
+        }
+
+        @Override public boolean retainAll(Collection<?> c) {
+            throw readOnly();
+        }
+
+        @Override public void clear() {
+            throw readOnly();
+        }
+
+        @Override public boolean removeIf(Predicate<? super E> filter) {
+            throw readOnly();
+        }
+
+        @Override public void replaceAll(UnaryOperator<E> operator) {
+            throw readOnly();
+        }
+
+        @Override public void sort(Comparator<? super E> c) {
+            throw readOnly();
+        }
     }
 }

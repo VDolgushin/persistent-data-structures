@@ -9,6 +9,5 @@ public class Main {
         PersistentArray<Integer> v2 = v1.plus(7);
         System.out.println(v1);
         System.out.println(v2);
-        v1.set(1,7);
     }
 }
