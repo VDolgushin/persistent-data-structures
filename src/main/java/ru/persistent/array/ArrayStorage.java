@@ -1,4 +1,6 @@
-package ru.persistent;
+package ru.persistent.array;
+
+import ru.persistent.internal.FatField;
 
 /**
  * Shared implementation storage for all versions of one persistent array.

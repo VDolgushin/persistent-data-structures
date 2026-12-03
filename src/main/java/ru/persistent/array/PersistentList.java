@@ -1,4 +1,4 @@
-package ru.persistent;
+package ru.persistent.array;
 
 import java.util.List;
 

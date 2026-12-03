@@ -1,5 +1,7 @@
 package ru.persistent;
 
+import ru.persistent.array.PersistentArray;
+
 public class Main {
     public static void main(String[] args) {
         PersistentArray<Integer> v1 = PersistentArray.of(1, 2, 3);

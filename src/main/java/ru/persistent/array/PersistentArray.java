@@ -1,7 +1,6 @@
-package ru.persistent;
+package ru.persistent.array;
 
 import java.util.AbstractList;
-import java.util.ConcurrentModificationException;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
 import java.util.RandomAccess;

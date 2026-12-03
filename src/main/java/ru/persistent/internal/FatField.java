@@ -1,4 +1,4 @@
-package ru.persistent;
+package ru.persistent.internal;
 
 import java.util.Arrays;
 
@@ -9,19 +9,19 @@ import java.util.Arrays;
  *
  * @param <T> type of values stored in the field
  */
-final class FatField<T> {
+public final class FatField<T> {
     private long[] versions = new long[2];
     private Object[] values = new Object[2];
     private int count;
 
-    FatField() { }
+    public FatField() { }
 
-    FatField(long initialVersion, T initialValue) {
+    public FatField(long initialVersion, T initialValue) {
         write(initialVersion, initialValue);
     }
 
     @SuppressWarnings("unchecked")
-    T read(long version) {
+    public T read(long version) {
         int low = 0;
         int high = count - 1;
         int answer = -1;
@@ -37,7 +37,7 @@ final class FatField<T> {
         return answer < 0 ? null : (T) values[answer];
     }
 
-    void write(long version, T value) {
+    public void write(long version, T value) {
         if (count > 0 && versions[count - 1] >= version) {
             throw new IllegalStateException("FatField versions must be strictly increasing");
         }
