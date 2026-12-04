@@ -51,4 +51,4 @@ A
 
 Для последовательностей доступны `plus(element)`, `plus(index, element)`, `with(index, element)`, `minus(index)`. Для словаря — `get(key)`, `plus(key, value)`, `minus(key)`. Обычные методы изменения из Java List и Map бросают `UnsupportedOperationException`. Попытка продолжить устаревшую версию бросает `IllegalStateException`.
 
-[Принятое техническое задание](docs/specification.pdf). Уточнённые даты сдачи — 4 декабря 2026 года для базового уровня и 21 декабря для дополнительного.
+[Принятое техническое задание](docs/specification.pdf). Уточнённые даты сдачи — 4 декабря 2026 года для базового уровня и 25 декабря для дополнительного.
