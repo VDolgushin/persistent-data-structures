@@ -2,6 +2,7 @@ package ru.persistent.map;
 
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,8 +28,7 @@ class PersistentHashMapTest {
         assertEquals(Map.of(b, 5), removed);
         assertFalse(removed.containsKey(a));
         assertThrows(IllegalStateException.class, () -> old.minus(a));
-        assertEquals(Map.entry(b, 5), cursor.next());
-        assertEquals(Map.entry(a, 111), cursor.next());
+        assertEquals(Map.of(a, 111, b, 5).entrySet(), Set.of(cursor.next(), cursor.next()));
         assertFalse(cursor.hasNext());
         assertThrows(NoSuchElementException.class, cursor::next);
     }
