@@ -49,4 +49,29 @@ class PersistentHashMapTest {
         assertTrue(sameValue.minus(null).isEmpty());
         assertEquals(1, one.size());
     }
+
+    @Test
+    void growsOnlyAboveThreeQuarters() {
+        var six = new PersistentHashMap<Integer, Integer>();
+        for (int i = 0; i < 6; i++) {
+            six = six.plus(i * 16, i);
+        }
+        assertEquals(8, six.capacity());
+        var replaced = six.plus(0, -1);
+        assertEquals(8, replaced.capacity());
+        var seven = replaced.plus(96, 6);
+        assertEquals(16, seven.capacity());
+        assertEquals(8, six.capacity());
+        var latest = seven.minus(16).plus(32, 99);
+        for (int i = 0; i < 6; i++) {
+            assertEquals(i, six.get(i * 16));
+        }
+        assertEquals(-1, seven.get(0));
+        assertEquals(1, seven.get(16));
+        assertEquals(2, seven.get(32));
+        assertEquals(6, seven.get(96));
+        assertFalse(latest.containsKey(16));
+        assertEquals(99, latest.get(32));
+    }
+
 }

@@ -12,7 +12,8 @@ import ru.persistent.internal.FatField;
 /**
  * A persistent hash table with separate chaining. Lookups examine one bucket and
  * visit as many nodes as needed to find the key. An iterator visits each bucket
- * and each entry once. Reading a field with m revisions takes O(log m) time.
+ * and each entry once. Inserting a new key above 75% occupancy doubles the table
+ * and copies each live entry once, using its stored hash. Reading a field with m revisions takes O(log m) time.
  *
  * @param <K> key type
  * @param <V> value type
@@ -36,10 +37,10 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         final FatField<Node<K, V>>[] buckets;
 
         @SuppressWarnings("unchecked")
-        Table(int capacity, long version) {
-            buckets = (FatField<Node<K, V>>[]) new FatField<?>[capacity];
-            for (int i = 0; i < capacity; i++) {
-                buckets[i] = new FatField<>(version, null);
+        Table(Node<K, V>[] heads, long version) {
+            buckets = (FatField<Node<K, V>>[]) new FatField<?>[heads.length];
+            for (int i = 0; i < heads.length; i++) {
+                buckets[i] = new FatField<>(version, heads[i]);
             }
         }
 
@@ -48,8 +49,13 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static <K, V> Node<K, V>[] newHeads(int capacity) {
+        return (Node<K, V>[]) new Node<?, ?>[capacity];
+    }
+
     private static final class Storage<K, V> {
-        final FatField<Table<K, V>> table = new FatField<>(0, new Table<>(8, 0));
+        final FatField<Table<K, V>> table = new FatField<>(0, new Table<>(newHeads(8), 0));
         final FatField<Integer> size = new FatField<>(0, 0);
         long latest;
     }
@@ -98,6 +104,10 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         return new PersistentHashMap<>(storage, nextVersion);
     }
 
+    int capacity() {
+        return storage.table.read(version).buckets.length;
+    }
+
     @Override
     public int size() {
         return storage.size.read(version);
@@ -126,10 +136,32 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         if (found != null) {
             found.value.write(v, value);
         } else {
-            bucket.write(v, new Node<>(key, hash, value, v, bucket.read(version)));
-            storage.size.write(v, size() + 1);
+            int nextSize = Math.incrementExact(size());
+            if (4L * nextSize > 3L * table.buckets.length) {
+                Table<K, V> grown = grow(table, key, hash, value, v);
+                storage.table.write(v, grown);
+            } else {
+                bucket.write(v, new Node<>(key, hash, value, v, bucket.read(version)));
+            }
+            storage.size.write(v, nextSize);
         }
         return publish(v);
+    }
+
+    private Table<K, V> grow(Table<K, V> old, K key, int hash, V value, long nextVersion) {
+        Node<K, V>[] heads = newHeads(Math.multiplyExact(old.buckets.length, 2));
+        for (FatField<Node<K, V>> bucket : old.buckets) {
+            for (Node<K, V> node = bucket.read(version); node != null; node = node.next.read(version)) {
+                prepend(heads, node.key, node.hash, node.value.read(version), nextVersion);
+            }
+        }
+        prepend(heads, key, hash, value, nextVersion);
+        return new Table<>(heads, nextVersion);
+    }
+
+    private static <K, V> void prepend(Node<K, V>[] heads, K key, int hash, V value, long version) {
+        int index = hash & (heads.length - 1);
+        heads[index] = new Node<>(key, hash, value, version, heads[index]);
     }
 
     @Override
