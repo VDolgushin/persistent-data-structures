@@ -3,6 +3,7 @@ package ru.persistent.list;
 import org.junit.jupiter.api.Test;
 import ru.persistent.array.PersistentList;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 
@@ -31,6 +32,64 @@ class PersistentLinkedListTest {
         assertNull(one.get(0));
         assertTrue(one.minus(0).isEmpty());
         assertEquals(1, one.size());
+    }
+
+    @Test
+    void indexedReadsCrossTheMidpointInEachVersion() {
+        var old = new PersistentLinkedList<Integer>().plus(0).plus(1).plus(2).plus(3).plus(4);
+        var edited = old.with(2, 20).minus(0).plus(5);
+        var expected = List.of(1, 20, 3, 4, 5);
+        for (int i = 0; i < old.size(); i++) {
+            assertEquals(i, old.get(i));
+            assertEquals(expected.get(i), edited.get(i));
+        }
+    }
+
+    @Test
+    void staleEditsCannotWriteToPreviouslyUntouchedNodes() {
+        var old = new PersistentLinkedList<Integer>().plus(1).plus(2).plus(3);
+        var latest = old.with(2, 30);
+        assertThrows(IllegalStateException.class, () -> old.with(0, 10));
+        assertThrows(IllegalStateException.class, () -> old.plus(0, 0));
+        assertThrows(IllegalStateException.class, () -> old.minus(0));
+        assertEquals(List.of(1, 2, 3), old);
+        assertEquals(List.of(1, 2, 30), latest);
+        assertEquals(List.of(10, 2, 30), latest.with(0, 10));
+    }
+
+    @Test
+    void reverseTraversalFollowsBothSidesOfAnInteriorEdit() {
+        var ends = new PersistentLinkedList<Integer>().plus(1).plus(4);
+        var inserted = ends.plus(1, 3).plus(1, 2);
+        var removed = inserted.minus(2);
+        assertEquals(List.of(4, 1), backward(ends));
+        assertEquals(List.of(4, 3, 2, 1), backward(inserted));
+        assertEquals(List.of(4, 2, 1), backward(removed));
+        var middle = removed.listIterator(2);
+        assertEquals(2, middle.previous());
+        assertEquals(2, middle.next());
+        assertEquals(4, middle.next());
+    }
+
+    private static <E> List<E> backward(List<E> list) {
+        var result = new ArrayList<E>();
+        var cursor = list.listIterator(list.size());
+        while (cursor.hasPrevious()) {
+            result.add(cursor.previous());
+        }
+        return result;
+    }
+
+    @Test
+    void removingTheLastNodeAllowsBuildingFromEitherEndAgain() {
+        var original = new PersistentLinkedList<Integer>().plus(1).plus(2);
+        var empty = original.minus(1).minus(0);
+        var rebuilt = empty.plus(0, 3).plus(0, 2).plus(4);
+        assertEquals(List.of(1, 2), original);
+        assertTrue(empty.isEmpty());
+        assertFalse(empty.listIterator(0).hasPrevious());
+        assertEquals(List.of(2, 3, 4), rebuilt);
+        assertEquals(List.of(4, 3, 2), backward(rebuilt));
     }
 
     @Test

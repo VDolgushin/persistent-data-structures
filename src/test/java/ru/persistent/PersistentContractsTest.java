@@ -86,6 +86,27 @@ class PersistentContractsTest {
         assertEquals(Map.of("a", 1), old);
     }
 
+    @Test
+    void twoSectionDocumentPreservesBothListImplementations() {
+        PersistentList<String> array = PersistentArray.of("first", "second");
+        PersistentList<String> linked = new PersistentLinkedList<String>().plus("first").plus("second");
+        assertEquals(array, linked);
+        assertEquals(linked, array);
+        assertEquals(array.hashCode(), linked.hashCode());
+
+        PersistentMap<String, PersistentList<String>> original =
+                new PersistentHashMap<String, PersistentList<String>>().plus("array", array).plus("list", linked);
+        var firstEdit = original.plus("array", array.with(0, "new"));
+        var secondEdit = firstEdit.plus("list", linked.minus(1));
+
+        assertEquals(List.of("first", "second"), original.get("array"));
+        assertEquals(List.of("first", "second"), original.get("list"));
+        assertEquals(List.of("new", "second"), firstEdit.get("array"));
+        assertEquals(List.of("first", "second"), firstEdit.get("list"));
+        assertEquals(List.of("new", "second"), secondEdit.get("array"));
+        assertEquals(List.of("first"), secondEdit.get("list"));
+    }
+
     private void checkListHistory(PersistentList<Integer> current, List<Integer> reference) {
         Random random = new Random(421);
         List<PersistentList<Integer>> versions = new ArrayList<>();
