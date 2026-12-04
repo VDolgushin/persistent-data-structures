@@ -4,7 +4,16 @@ import ru.persistent.array.PersistentList;
 import ru.persistent.internal.FatField;
 
 import java.util.AbstractList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.List;
+import java.util.ListIterator;
+import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * A partially persistent doubly linked list with zero-based indices.
@@ -12,7 +21,9 @@ import java.util.Objects;
  * retain their contents. Elements may be {@code null}.
  * <p>Indexed access walks from the nearer end. Once the node is located, an
  * update writes a constant number of fields. Reading a field with {@code m}
- * recorded values takes O(log(m + 1)) time.
+ * recorded values takes O(log(m + 1)) time. Iterators follow one link at each
+ * step and retain the version on which they were created. Standard list,
+ * iterator and sub-list mutation methods throw {@link UnsupportedOperationException}.
  *
  * @param <E> element type
  */
@@ -127,5 +138,134 @@ public final class PersistentLinkedList<E> extends AbstractList<E> implements Pe
     private PersistentLinkedList<E> publish(long nextVersion) {
         storage.latest = nextVersion;
         return new PersistentLinkedList<>(storage, nextVersion);
+    }
+
+    @Override public Iterator<E> iterator() {
+        return listIterator(0);
+    }
+
+    @Override public ListIterator<E> listIterator(int start) {
+        int size = size();
+        checkPositionIndex(start, size);
+        return new Cursor(start, size);
+    }
+
+    private final class Cursor implements ListIterator<E> {
+        private final int size;
+        private int index;
+        private Node<E> right;
+
+        Cursor(int start, int size) {
+            this.size = size;
+            index = start;
+            right = start == size ? null : nodeAt(start);
+        }
+
+        @Override public boolean hasNext() {
+            return index < size;
+        }
+
+        @Override public E next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            Node<E> node = right;
+            right = node.next.read(version);
+            index++;
+            return node.value.read(version);
+        }
+
+        @Override public boolean hasPrevious() {
+            return index > 0;
+        }
+
+        @Override public E previous() {
+            if (!hasPrevious()) {
+                throw new NoSuchElementException();
+            }
+            right = right == null ? storage.tail.read(version) : right.prev.read(version);
+            index--;
+            return right.value.read(version);
+        }
+
+        @Override public int nextIndex() {
+            return index;
+        }
+
+        @Override public int previousIndex() {
+            return index - 1;
+        }
+
+        @Override public void remove() {
+            throw readOnly();
+        }
+
+        @Override public void set(E element) {
+            throw readOnly();
+        }
+
+        @Override public void add(E element) {
+            throw readOnly();
+        }
+    }
+
+    @Override public List<E> subList(int fromIndex, int toIndex) {
+        return Collections.unmodifiableList(super.subList(fromIndex, toIndex));
+    }
+
+    @Override public boolean add(E element) {
+        throw readOnly();
+    }
+
+    @Override public void add(int index, E element) {
+        throw readOnly();
+    }
+
+    @Override public boolean addAll(Collection<? extends E> elements) {
+        throw readOnly();
+    }
+
+    @Override public boolean addAll(int index, Collection<? extends E> elements) {
+        throw readOnly();
+    }
+
+    @Override public E set(int index, E element) {
+        throw readOnly();
+    }
+
+    @Override public E remove(int index) {
+        throw readOnly();
+    }
+
+    @Override public boolean remove(Object element) {
+        throw readOnly();
+    }
+
+    @Override public boolean removeAll(Collection<?> elements) {
+        throw readOnly();
+    }
+
+    @Override public boolean retainAll(Collection<?> elements) {
+        throw readOnly();
+    }
+
+    @Override public void clear() {
+        throw readOnly();
+    }
+
+    @Override public boolean removeIf(Predicate<? super E> filter) {
+        throw readOnly();
+    }
+
+    @Override public void replaceAll(UnaryOperator<E> operator) {
+        throw readOnly();
+    }
+
+    @Override public void sort(Comparator<? super E> comparator) {
+        throw readOnly();
+    }
+
+    private static UnsupportedOperationException readOnly() {
+        return new UnsupportedOperationException("Use with, plus or minus to create a new list version");
     }
 }
