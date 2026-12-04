@@ -58,11 +58,19 @@ class PersistentArrayTest {
         List<Integer> sub = array.subList(0, 2);
         assertEquals(List.of(1, 2), sub);
         assertThrows(UnsupportedOperationException.class, () -> sub.clear());
+        List<Integer> sub2 = sub.subList(0, 2);
+        assertEquals(List.of(1, 2), sub2);
+        assertThrows(UnsupportedOperationException.class, () -> sub2.clear());
+        ListIterator<Integer> subListIterator = sub.listIterator();
+        subListIterator.next();
+        assertThrows(UnsupportedOperationException.class, () -> subListIterator.set(10));
+        assertThrows(UnsupportedOperationException.class, () -> subListIterator.add(10));
     }
 
     @Test void worksWithStandardListOperations() {
         PersistentArray<Integer> array = PersistentArray.of(1, 2, 3);
         assertEquals(List.of(1, 2, 3), new ArrayList<>(array));
+
         assertEquals(6, array.stream().mapToInt(Integer::intValue).sum());
         assertTrue(array.contains(2));
         assertEquals(List.of(1, 2, 3).hashCode(), array.hashCode());
