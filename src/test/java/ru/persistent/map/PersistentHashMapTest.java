@@ -74,4 +74,62 @@ class PersistentHashMapTest {
         assertEquals(99, latest.get(32));
     }
 
+
+    @Test
+    void standardViewsCannotMutate() {
+        var empty = new PersistentHashMap<String, Integer>();
+        var m = empty.plus("А", 1);
+        assertThrows(UnsupportedOperationException.class, () -> m.put("А", 2));
+        assertThrows(UnsupportedOperationException.class, () -> m.putIfAbsent("А", 2));
+        assertThrows(UnsupportedOperationException.class, () -> empty.keySet().clear());
+        assertThrows(UnsupportedOperationException.class, () -> m.values().remove(77));
+        assertThrows(UnsupportedOperationException.class, () -> empty.entrySet().removeIf(x -> false));
+        var it = m.entrySet().iterator();
+        assertThrows(UnsupportedOperationException.class, () -> it.next().setValue(8));
+        assertThrows(UnsupportedOperationException.class, it::remove);
+        var entries = m.entrySet();
+        var keys = m.keySet();
+        var values = m.values();
+        var latest = m.plus("А", 9).plus("Б", 2);
+        assertEquals(Map.of("А", 1).entrySet(), entries);
+        assertEquals(Map.of("А", 1).keySet(), keys);
+        assertTrue(values.contains(1));
+        assertFalse(values.contains(9));
+        assertEquals(Map.of("А", 1), m);
+        assertEquals(Map.of("А", 9, "Б", 2), latest);
+    }
+
+    @Test
+    void standardMutatorsRejectEvenNoOps() {
+        var m = new PersistentHashMap<String, Integer>();
+        assertThrows(UnsupportedOperationException.class, m::clear);
+        assertThrows(UnsupportedOperationException.class, () -> m.putAll(Map.of()));
+        assertThrows(UnsupportedOperationException.class, () -> m.remove("missing"));
+        assertThrows(UnsupportedOperationException.class, () -> m.remove("missing", 3));
+        assertThrows(UnsupportedOperationException.class, () -> m.replace("missing", 3));
+        assertThrows(UnsupportedOperationException.class, () -> m.replace("missing", 3, 4));
+        assertThrows(UnsupportedOperationException.class, () -> m.replaceAll((k, v) -> v));
+        assertThrows(UnsupportedOperationException.class, () -> m.compute("key", (k, v) -> null));
+        assertThrows(UnsupportedOperationException.class, () -> m.computeIfAbsent("key", k -> null));
+        assertThrows(UnsupportedOperationException.class, () -> m.computeIfPresent("key", (k, v) -> v));
+        assertThrows(UnsupportedOperationException.class, () -> m.merge("key", 2, Integer::sum));
+    }
+
+    @Test
+    void keyCallbacksCannotPublishOverAnotherUpdate() {
+        var map = new PersistentHashMap<Object, Integer>();
+        class UpdatingKey {
+            PersistentHashMap<Object, Integer> inner;
+            @Override public int hashCode() {
+                inner = map.plus("inner", 1);
+                return 0;
+            }
+        }
+        var key = new UpdatingKey();
+        assertThrows(IllegalStateException.class, () -> map.plus(key, 2));
+        assertTrue(map.isEmpty());
+        assertEquals(Map.of("inner", 1), key.inner);
+        assertEquals(Map.of("inner", 1, "next", 2), key.inner.plus("next", 2));
+    }
+
 }
