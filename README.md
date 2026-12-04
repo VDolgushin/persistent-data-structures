@@ -15,5 +15,40 @@
 ## Реализованные структуры данных
 
 - **PersistentArray** — персистентный массив с поддержкой чтения и изменения элементов, вставки и удаления с сохранением предыдущих версий
-- **PersistentLinkedList** — персистентный связный список
-- **PersistentHashMap** — персистентная хеш-таблица
+- **PersistentLinkedList** — двусвязный список с добавлением, заменой и удалением по индексу, обходом вперёд и назад.
+- **PersistentHashMap** — словарь с поиском, добавлением, заменой и удалением по ключу. Использует хэш-таблицу с цепочками.
+
+## Сборка и запуск
+
+Откройте корневую папку проекта в VS Code. В терминале PowerShell выполните команды ниже. Понадобится JDK 17. Gradle Wrapper при первом запуске скачает Gradle и зависимости.
+
+```powershell
+.\gradlew.bat clean build javadoc
+java -cp build/classes/java/main ru.persistent.Main
+java -cp build/classes/java/main ru.persistent.BaseDemo
+```
+
+Для повторной сборки на подготовленном компьютере используйте `.\gradlew.bat clean build javadoc --offline`. В Linux и macOS команда сборки — `./gradlew clean build javadoc`.
+
+| Результат | Где открыть после сборки |
+|---|---|
+| Библиотека | `build/libs/persistent-data-structures-1.0.0.jar` |
+| Отчёт JUnit | `build/reports/tests/test/index.html` |
+| Справка по классам и методам | `build/docs/javadoc/index.html` |
+
+## Две редакции документа
+
+`Main` показывает добавление в массив. В `BaseDemo` раздел документа с ключом `"intro"` содержит список из трёх строк. Вызов `original.minus(1)` убирает среднюю строку из новой версии списка. Вызов `document.plus("intro", edited)` сохраняет этот список в новой версии словаря.
+
+```text
+[A, B, C]
+[A, C]
+C
+A
+```
+
+Первая строка — раздел в исходном документе, вторая — тот же раздел после правки. Последние две строки получены обходом нового списка от хвоста к голове.
+
+Для последовательностей доступны `plus(element)`, `plus(index, element)`, `with(index, element)`, `minus(index)`. Для словаря — `get(key)`, `plus(key, value)`, `minus(key)`. Обычные методы изменения из Java List и Map бросают `UnsupportedOperationException`. Попытка продолжить устаревшую версию бросает `IllegalStateException`.
+
+[Принятое техническое задание](docs/specification.pdf). Уточнённые даты сдачи — 4 декабря 2026 года для базового уровня и 21 декабря для дополнительного.
