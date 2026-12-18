@@ -106,4 +106,18 @@ class HistoryTest {
         assertThrows(NullPointerException.class, () -> history.apply(s -> null));
         assertEquals("first", history.current());
     }
+
+    @Test
+    void changeRejectedByAnOldVersionKeepsTheHistory() {
+        var history = new History<PersistentLinkedList<String>>(new PersistentLinkedList<>());
+        history.apply(list -> list.plus("a"));
+        history.undo();
+        var before = history.current();
+
+        assertThrows(IllegalStateException.class, () -> history.apply(list -> list.plus("b")));
+
+        assertTrue(history.canRedo());
+        assertSame(before, history.current());
+        assertEquals(List.of("a"), history.redo());
+    }
 }

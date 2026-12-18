@@ -5,7 +5,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * Undo and redo for any persistent structure. The history keeps the current
- * version and two stacks of earlier versions: one for undo and one for redo.
+ * version and two stacks of other versions: one for undo and one for redo.
  * Versions are never copied: a stack cell only refers to a version, so
  * {@link #undo()} and {@link #redo()} take O(1) time.
  * <p>The history works for any type of version: an array, a list, a map, or a
