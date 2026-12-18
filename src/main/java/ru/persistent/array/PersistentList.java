@@ -97,10 +97,10 @@ public interface PersistentList<E> extends List<E> {
      * {@link Paths#updateIn(Object, List, UnaryOperator)}.
      *
      * @param path keys of maps and indices of lists, from the outside in; not empty
-     * @param change computes the new value from the current one
+     * @param change computes the new value from the current one; its type is not checked
      * @return the new version of this list
      */
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // Paths.updateIn returns a new version of this same structure
     default PersistentList<E> updateIn(List<?> path, UnaryOperator<Object> change) {
         return (PersistentList<E>) Paths.updateIn(this, path, change);
     }

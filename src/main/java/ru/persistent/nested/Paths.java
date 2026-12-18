@@ -101,7 +101,7 @@ public final class Paths {
         throw notStructure(node, path, depth);
     }
 
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // child() has already checked that node is a map or a list
     private static Object withChild(Object node, List<?> path, int depth, Object value) {
         if (node instanceof PersistentMap<?, ?> map) {
             return ((PersistentMap<Object, Object>) map).plus(path.get(depth), value);

@@ -76,10 +76,10 @@ public interface PersistentMap<K, V> extends Map<K, V> {
      * {@link Paths#updateIn(Object, List, UnaryOperator)}.
      *
      * @param path keys of maps and indices of lists, from the outside in; not empty
-     * @param change computes the new value from the current one
+     * @param change computes the new value from the current one; its type is not checked
      * @return the new version of this map
      */
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // Paths.updateIn returns a new version of this same structure
     default PersistentMap<K, V> updateIn(List<?> path, UnaryOperator<Object> change) {
         return (PersistentMap<K, V>) Paths.updateIn(this, path, change);
     }
