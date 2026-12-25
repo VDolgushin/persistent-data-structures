@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import ru.persistent.array.PersistentArray;
 import ru.persistent.array.PersistentList;
 import ru.persistent.list.PersistentLinkedList;
+import ru.persistent.map.PersistentHamtMap;
 import ru.persistent.map.PersistentHashMap;
 import ru.persistent.map.PersistentMap;
 
@@ -43,8 +44,16 @@ class PersistentContractsTest {
 
     @Test
     void mapHistoryMatchesHashMap() {
+        checkMapHistory(new PersistentHashMap<>());
+    }
+
+    @Test
+    void hamtMapHistoryMatchesHashMap() {
+        checkMapHistory(new PersistentHamtMap<>());
+    }
+
+    private void checkMapHistory(PersistentMap<Integer, Integer> current) {
         Random random = new Random(422);
-        PersistentMap<Integer, Integer> current = new PersistentHashMap<>();
         Map<Integer, Integer> reference = new HashMap<>();
         List<PersistentMap<Integer, Integer>> versions = new ArrayList<>();
         List<Map<Integer, Integer>> snapshots = new ArrayList<>();
