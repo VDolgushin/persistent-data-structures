@@ -109,15 +109,45 @@ class HistoryTest {
 
     @Test
     void changeRejectedByAnOldVersionKeepsTheHistory() {
-        var history = new History<PersistentLinkedList<String>>(new PersistentLinkedList<>());
-        history.apply(list -> list.plus("a"));
+        var history = new History<PersistentHashMap<String, Integer>>(new PersistentHashMap<>());
+        history.apply(map -> map.plus("a", 1));
         history.undo();
         var before = history.current();
 
-        assertThrows(IllegalStateException.class, () -> history.apply(list -> list.plus("b")));
+        assertThrows(IllegalStateException.class, () -> history.apply(map -> map.plus("b", 2)));
 
         assertTrue(history.canRedo());
         assertSame(before, history.current());
-        assertEquals(List.of("a"), history.redo());
+        assertEquals(Map.of("a", 1), history.redo());
+    }
+
+    @Test
+    void listsAcceptANewChangeAfterUndo() {
+        List<PersistentList<String>> lists = List.of(new PersistentArray<>(), new PersistentLinkedList<>());
+        for (var empty : lists) {
+            var history = new History<>(empty.plus("a"));
+            var undone = history.apply(list -> list.plus("b"));
+            history.undo();
+
+            assertEquals(List.of("a", "c"), history.apply(list -> list.plus("c")));
+            assertFalse(history.canRedo());
+            assertEquals(List.of("a"), history.undo());
+            assertEquals(List.of("a", "b"), undone);
+        }
+    }
+
+    @Test
+    void nestedListCanBeEditedAgainAfterUndo() {
+        PersistentList<String> intro = new PersistentLinkedList<String>().plus("A").plus("B");
+        PersistentMap<String, PersistentList<String>> doc =
+                new PersistentHamtMap<String, PersistentList<String>>().plus("intro", intro);
+        var history = new History<>(doc);
+        history.apply(d -> d.update("intro", lines -> lines.with(1, "B2")));
+        history.undo();
+
+        history.apply(d -> d.update("intro", lines -> lines.with(1, "B3")));
+
+        assertEquals(List.of("A", "B3"), history.current().get("intro"));
+        assertEquals(List.of("A", "B"), history.undo().get("intro"));
     }
 }

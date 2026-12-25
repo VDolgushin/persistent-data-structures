@@ -13,9 +13,9 @@ import java.util.function.UnaryOperator;
  * produces a new version of the outer structure, one {@link #undo()} returns
  * the whole outer structure, including the inner one, to its previous state.
  * <p>A change made after {@link #undo()} is applied to an earlier version.
- * This requires a structure in which any version can be updated, such as
- * {@code PersistentHamtMap}. A partially persistent structure rejects such a
- * change with {@link IllegalStateException}; the history then stays as it was.
+ * Arrays, linked lists and {@code PersistentHamtMap} accept it. The partially
+ * persistent {@code PersistentHashMap} rejects such a change with
+ * {@link IllegalStateException}; the history then stays as it was.
  *
  * @param <T> type of the versions, for example {@code PersistentMap<String, PersistentList<String>>}
  */

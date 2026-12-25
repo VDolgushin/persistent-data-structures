@@ -37,7 +37,7 @@ class PersistentContractsTest {
             assertThrows(IndexOutOfBoundsException.class, () -> empty.listIterator(-1));
             var one = empty.plus(0, 1);
             assertThrows(IndexOutOfBoundsException.class, () -> one.with(1, 2));
-            assertThrows(IllegalStateException.class, () -> empty.plus(2));
+            assertThrows(IndexOutOfBoundsException.class, () -> empty.plus(2, 2));
             assertEquals(List.of(1, 2), one.plus(2));
         }
     }
