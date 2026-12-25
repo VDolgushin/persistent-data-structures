@@ -18,7 +18,6 @@ public interface PersistentList<E> extends List<E> {
      * @param element replacement element (may be {@code null})
      * @return the new version
      * @throws IndexOutOfBoundsException if the index is outside the list
-     * @throws IllegalStateException if this is not the latest version
      */
     PersistentList<E> with(int index, E element);
 
@@ -27,7 +26,6 @@ public interface PersistentList<E> extends List<E> {
      *
      * @param element element to append (may be {@code null})
      * @return the new version
-     * @throws IllegalStateException if this is not the latest version
      */
     PersistentList<E> plus(E element);
 
@@ -39,7 +37,6 @@ public interface PersistentList<E> extends List<E> {
      * @param element element to insert (may be {@code null})
      * @return the new version
      * @throws IndexOutOfBoundsException if the position is outside the list
-     * @throws IllegalStateException if this is not the latest version
      */
     PersistentList<E> plus(int index, E element);
 
@@ -49,7 +46,6 @@ public interface PersistentList<E> extends List<E> {
      * @param index index of the element to remove
      * @return the new version
      * @throws IndexOutOfBoundsException if the index is outside the list
-     * @throws IllegalStateException if this is not the latest version
      */
     PersistentList<E> minus(int index);
 }

@@ -1,462 +1,404 @@
 package ru.persistent.array;
 
 import java.util.AbstractList;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
 import java.util.RandomAccess;
-import java.util.Collection;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
-import java.util.Comparator;
 
 /**
- * Resizable persistent array implemented using fat-node (fat-field) histories.
- * <p>Instances share an internal storage object. Each instance identifies one
- * logical version of that storage. Earlier versions remain readable after an
- * update, while only the latest version is allowed to create another version.
- * <p>The ordinary mutating methods inherited from {@link java.util.List} are
- * unsupported. Use {@link #with(int, Object)}, {@link #plus(Object)},
- * {@link #plus(int, Object)} and {@link #minus(int)} to obtain new versions.
- * Iterators and sub-list views are read-only as well.
+ * Fully persistent 32-way sequence tree.
  *
- * @param <E> element type
+ * <p>Leaves contain up to 32 values. Internal nodes contain up to 32 child
+ * nodes and cumulative subtree sizes, allowing indexed lookup. Updates copy
+ * only the affected root-to-leaf path. Insertions split full nodes; deletions
+ * borrow from or merge with an adjacent sibling when a node underflows.</p>
  */
-public final class PersistentArray<E> extends AbstractList<E> implements PersistentList<E>, RandomAccess {
-    private final ArrayStorage<E> storage;
-    private final long version;
+public final class PersistentArray<E> extends AbstractList<E>
+        implements PersistentList<E>, RandomAccess {
+    private static final int WIDTH = 32;
+    private static final int MIN = WIDTH / 2;
 
-    /** Creates an empty persistent array. */
-    public PersistentArray() {
-        this(new ArrayStorage<>(8), 0L);
+    private static final class Node {
+        final boolean leaf;
+        final Object[] items;
+        /** Cumulative sizes; present only for internal nodes. */
+        final int[] cumulative;
+        final int size;
+
+        private Node(boolean leaf, Object[] items, int[] cumulative, int size) {
+            this.leaf = leaf;
+            this.items = items;
+            this.cumulative = cumulative;
+            this.size = size;
+        }
+
+        static Node leaf(Object[] values) {
+            return new Node(true, values, null, values.length);
+        }
+
+        static Node branch(List<Node> children) {
+            if (children.isEmpty()) return null;
+            Object[] items = children.toArray();
+            int[] cumulative = new int[items.length];
+            int total = 0;
+            for (int i = 0; i < items.length; i++) {
+                total += ((Node) items[i]).size;
+                cumulative[i] = total;
+            }
+            return new Node(false, items, cumulative, total);
+        }
+
+        int occupancy() {
+            return items.length;
+        }
     }
 
-    private PersistentArray(ArrayStorage<E> storage, long version) {
-        this.storage = storage;
+    private record InsertResult(Node left, Node right) {}
+    private record RemoveResult(Node node, Object removed) {}
+
+    private final Node root;
+    private final int count;
+    private final long version;
+
+    public PersistentArray() {
+        this(Node.leaf(new Object[0]), 0, 0L);
+    }
+
+    private PersistentArray(Node root, int count, long version) {
+        this.root = root;
+        this.count = count;
         this.version = version;
     }
 
-    /**
-     * Creates an array containing the supplied elements in their iteration order.
-     * The elements themselves are not cloned.
-     *
-     * @param elements initial elements
-     * @param <E> element type
-     * @return a new array at version zero
-     * @throws NullPointerException if the varargs array itself is {@code null}
-     */
     @SafeVarargs
     public static <E> PersistentArray<E> of(E... elements) {
-        if (elements == null) {
-            throw new NullPointerException("elements");
+        if (elements == null) throw new NullPointerException("elements");
+        PersistentArray<E> result = new PersistentArray<>();
+        for (E element : elements) {
+            result = result.insertAt(result.count, element, 0L);
         }
-        ArrayStorage<E> storage = new ArrayStorage<>(Math.max(8, elements.length), elements.length);
-        for (int i = 0; i < elements.length; i++) {
-            storage.writeCell(i, 0L, elements[i]);
-        }
-        return new PersistentArray<>(storage, 0L);
+        return result;
     }
 
-    /**
-     * Returns this instance's logical version number.
-     *
-     * @return version number
-     */
     public long version() {
         return version;
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public int size() {
-        return storage.sizeAt(version);
+    @Override public int size() {
+        return count;
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public E get(int index) {
+    @SuppressWarnings("unchecked")
+    @Override public E get(int index) {
         checkElementIndex(index);
-        return storage.get(index, version);
+        Node node = root;
+        int local = index;
+        while (!node.leaf) {
+            int child = childForIndex(node, local);
+            int before = child == 0 ? 0 : node.cumulative[child - 1];
+            local -= before;
+            node = (Node) node.items[child];
+        }
+        return (E) node.items[local];
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public PersistentArray<E> with(int index, E element) {
-        requireLatestVersion();
+    @Override public PersistentArray<E> with(int index, E element) {
         checkElementIndex(index);
-        long next = storage.beginMutation();
-        storage.writeCell(index, next, element);
-        storage.finishMutation(next);
-        return new PersistentArray<>(storage, next);
+        return new PersistentArray<>(assoc(root, index, element), count, version + 1);
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public PersistentArray<E> plus(E element) {
-        requireLatestVersion();
-        return plus(size(), element);
+    @Override public PersistentArray<E> plus(E element) {
+        return insertAt(count, element, version + 1);
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public PersistentArray<E> plus(int index, E element) {
-        requireLatestVersion();
+    @Override public PersistentArray<E> plus(int index, E element) {
         checkPositionIndex(index);
-        int oldSize = size();
-        storage.ensureCapacity(oldSize + 1);
-        long next = storage.beginMutation();
-        for (int i = oldSize; i > index; i--) {
-            storage.writeCell(i, next, storage.get(i - 1, version));
-        }
-        storage.writeCell(index, next, element);
-        storage.writeSize(next, oldSize + 1);
-        storage.finishMutation(next);
-        return new PersistentArray<>(storage, next);
+        return insertAt(index, element, version + 1);
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public PersistentArray<E> minus(int index) {
-        requireLatestVersion();
+    private PersistentArray<E> insertAt(int index, E element, long newVersion) {
+        InsertResult inserted = insert(root, index, element);
+        Node newRoot = inserted.right == null
+                ? inserted.left
+                : Node.branch(Arrays.asList(inserted.left, inserted.right));
+        return new PersistentArray<>(newRoot, count + 1, newVersion);
+    }
+
+    @Override public PersistentArray<E> minus(int index) {
         checkElementIndex(index);
-        int oldSize = size();
-        long next = storage.beginMutation();
-        for (int i = index; i < oldSize - 1; i++) {
-            storage.writeCell(i, next, storage.get(i + 1, version));
+        RemoveResult result = remove(root, index);
+        Node newRoot = result.node;
+        if (newRoot == null) {
+            newRoot = Node.leaf(new Object[0]);
+        } else {
+            while (!newRoot.leaf && newRoot.items.length == 1) {
+                newRoot = (Node) newRoot.items[0];
+            }
         }
-        storage.writeCell(oldSize - 1, next, null);
-        storage.writeSize(next, oldSize - 1);
-        storage.finishMutation(next);
-        return new PersistentArray<>(storage, next);
+        return new PersistentArray<>(newRoot, count - 1, version + 1);
     }
 
-    private void requireLatestVersion() {
-        if (version != storage.latestVersion()) {
-            throw new IllegalStateException("Only the latest version can be modified");
+    private static Node assoc(Node node, int index, Object value) {
+        Object[] copy = node.items.clone();
+        if (node.leaf) {
+            copy[index] = value;
+            return Node.leaf(copy);
+        }
+        int child = childForIndex(node, index);
+        int before = child == 0 ? 0 : node.cumulative[child - 1];
+        copy[child] = assoc((Node) node.items[child], index - before, value);
+        return branchFrom(copy);
+    }
+
+    private static InsertResult insert(Node node, int index, Object value) {
+        if (node.leaf) {
+            Object[] expanded = new Object[node.items.length + 1];
+            System.arraycopy(node.items, 0, expanded, 0, index);
+            expanded[index] = value;
+            System.arraycopy(node.items, index, expanded, index + 1,
+                    node.items.length - index);
+            if (expanded.length <= WIDTH) {
+                return new InsertResult(Node.leaf(expanded), null);
+            }
+            int split = expanded.length / 2;
+            return new InsertResult(
+                    Node.leaf(Arrays.copyOfRange(expanded, 0, split)),
+                    Node.leaf(Arrays.copyOfRange(expanded, split, expanded.length)));
+        }
+
+        int child = childForInsertion(node, index);
+        int before = child == 0 ? 0 : node.cumulative[child - 1];
+        InsertResult childResult = insert((Node) node.items[child], index - before, value);
+
+        List<Node> children = new ArrayList<>(node.items.length + 1);
+        for (int i = 0; i < node.items.length; i++) {
+            if (i == child) {
+                children.add(childResult.left);
+                if (childResult.right != null) children.add(childResult.right);
+            } else {
+                children.add((Node) node.items[i]);
+            }
+        }
+        if (children.size() <= WIDTH) {
+            return new InsertResult(Node.branch(children), null);
+        }
+        int split = children.size() / 2;
+        return new InsertResult(
+                Node.branch(children.subList(0, split)),
+                Node.branch(children.subList(split, children.size())));
+    }
+
+    private static RemoveResult remove(Node node, int index) {
+        if (node.leaf) {
+            Object removed = node.items[index];
+            Object[] smaller = new Object[node.items.length - 1];
+            System.arraycopy(node.items, 0, smaller, 0, index);
+            System.arraycopy(node.items, index + 1, smaller, index,
+                    node.items.length - index - 1);
+            return new RemoveResult(smaller.length == 0 ? null : Node.leaf(smaller), removed);
+        }
+
+        int childIndex = childForIndex(node, index);
+        int before = childIndex == 0 ? 0 : node.cumulative[childIndex - 1];
+        RemoveResult childResult = remove((Node) node.items[childIndex], index - before);
+
+        List<Node> children = new ArrayList<>(node.items.length);
+        for (int i = 0; i < node.items.length; i++) {
+            if (i == childIndex) {
+                if (childResult.node != null) children.add(childResult.node);
+            } else {
+                children.add((Node) node.items[i]);
+            }
+        }
+
+        if (children.isEmpty()) return new RemoveResult(null, childResult.removed);
+        if (childResult.node != null && children.size() > 1) {
+            int changedIndex = Math.min(childIndex, children.size() - 1);
+            if (children.get(changedIndex).occupancy() < MIN) {
+                rebalance(children, changedIndex);
+            }
+        }
+        return new RemoveResult(Node.branch(children), childResult.removed);
+    }
+
+    /**
+     * Repairs an underfull child by combining it with a sibling. If the
+     * combined contents exceed WIDTH, they are redistributed evenly;
+     * otherwise they are merged into one node.
+     */
+    private static void rebalance(List<Node> siblings, int index) {
+        int leftIndex = index > 0 ? index - 1 : index;
+        int rightIndex = leftIndex + 1;
+        Node left = siblings.get(leftIndex);
+        Node right = siblings.get(rightIndex);
+
+        if (left.leaf != right.leaf) {
+            throw new IllegalStateException("Tree levels are inconsistent");
+        }
+
+        List<Object> combined = new ArrayList<>(left.items.length + right.items.length);
+        combined.addAll(Arrays.asList(left.items));
+        combined.addAll(Arrays.asList(right.items));
+
+        if (combined.size() <= WIDTH) {
+            Node merged = rebuildLike(left, combined);
+            siblings.set(leftIndex, merged);
+            siblings.remove(rightIndex);
+        } else {
+            int split = combined.size() / 2;
+            Node newLeft = rebuildLike(left, combined.subList(0, split));
+            Node newRight = rebuildLike(right, combined.subList(split, combined.size()));
+            siblings.set(leftIndex, newLeft);
+            siblings.set(rightIndex, newRight);
         }
     }
+
+    private static Node rebuildLike(Node template, List<Object> items) {
+        if (template.leaf) {
+            return Node.leaf(items.toArray());
+        }
+        List<Node> children = new ArrayList<>(items.size());
+        for (Object item : items) children.add((Node) item);
+        return Node.branch(children);
+    }
+
+    private static Node branchFrom(Object[] children) {
+        List<Node> nodes = new ArrayList<>(children.length);
+        for (Object child : children) nodes.add((Node) child);
+        return Node.branch(nodes);
+    }
+
+    /** Returns the child containing an existing element index. */
+    private static int childForIndex(Node node, int index) {
+        int low = 0, high = node.cumulative.length - 1;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (index < node.cumulative[mid]) high = mid;
+            else low = mid + 1;
+        }
+        return low;
+    }
+
+    /** Returns the child into which an insertion position belongs. */
+    private static int childForInsertion(Node node, int index) {
+        if (index == node.size) return node.items.length - 1;
+        return childForIndex(node, index);
+    }
+
     private void checkElementIndex(int index) {
-        if (index < 0 || index >= size()) {
-            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        if (index < 0 || index >= count) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + count);
         }
     }
+
     private void checkPositionIndex(int index) {
-        if (index < 0 || index > size()) {
-            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size());
+        if (index < 0 || index > count) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + count);
         }
     }
 
-    // Standard List mutation methods are deliberately unsupported.
-    @Override
-    public boolean add(E e) {
-        throw readOnly();
+    private UnsupportedOperationException readOnly() {
+        return new UnsupportedOperationException(
+                "PersistentArray is read-only through the List API; use with/plus/minus");
     }
 
-    @Override
-    public void add(int index, E element) {
-        throw readOnly();
+    @Override public ListIterator<E> listIterator(int start) {
+        checkPositionIndex(start);
+        return new ReadOnlyIterator(start, 0, count);
     }
 
-    @Override
-    public E set(int index, E element) {
-        throw readOnly();
-    }
-
-    @Override
-    public E remove(int index) {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean remove(Object o) {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean addAll(Collection<? extends E> c) {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean addAll(int index, Collection<? extends E> c) {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean removeAll(Collection<?> c) {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean retainAll(Collection<?> c) {
-        throw readOnly();
-    }
-
-    @Override
-    public void clear() {
-        throw readOnly();
-    }
-
-    @Override
-    public boolean removeIf(Predicate<? super E> filter) {
-        throw readOnly();
-    }
-
-    @Override
-    public void replaceAll(UnaryOperator<E> operator) {
-        throw readOnly();
-    }
-
-    @Override
-    public void sort(Comparator<? super E> c) {
-        throw readOnly();
-    }
-
-    @Override
-    public ListIterator<E> listIterator(int start) {
-        if (start < 0 || start > size()) throw new IndexOutOfBoundsException("Index: " + start);
-        return new ReadOnlyIterator(start);
-    }
-
-    @Override
-    public java.util.Iterator<E> iterator() {
+    @Override public java.util.Iterator<E> iterator() {
         return listIterator(0);
     }
 
-    @Override
-    public java.util.List<E> subList(int fromIndex, int toIndex) {
-        if (fromIndex < 0 || toIndex > size() || fromIndex > toIndex) {
+    @Override public List<E> subList(int fromIndex, int toIndex) {
+        if (fromIndex < 0 || toIndex > count || fromIndex > toIndex) {
             throw new IndexOutOfBoundsException("Range: " + fromIndex + ".." + toIndex);
         }
         return new ReadOnlySubList(fromIndex, toIndex);
     }
 
-    private UnsupportedOperationException readOnly() {
-        return new UnsupportedOperationException("PersistentArray is read-only through the List API; use with/plus/minus");
-    }
-
     private final class ReadOnlyIterator implements ListIterator<E> {
         private int cursor;
+        private final int from;
+        private final int to;
 
-        ReadOnlyIterator(int start) {
-            cursor = start;
+        ReadOnlyIterator(int start, int from, int to) {
+            this.cursor = start;
+            this.from = from;
+            this.to = to;
         }
-
-        @Override
-        public boolean hasNext() {
-            return cursor < size();
-        }
-
-        @Override
+        public boolean hasNext() { return cursor < to; }
         public E next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
-            }
+            if (!hasNext()) throw new NoSuchElementException();
             return get(cursor++);
         }
-
-        @Override
-        public boolean hasPrevious() {
-            return cursor > 0;
-        }
-
-        @Override
+        public boolean hasPrevious() { return cursor > from; }
         public E previous() {
-            if (!hasPrevious()){
-                throw new NoSuchElementException();
-            }
+            if (!hasPrevious()) throw new NoSuchElementException();
             return get(--cursor);
         }
-
-        @Override
-        public int nextIndex() {
-            return cursor;
-        }
-
-        @Override
-        public int previousIndex() {
-            return cursor - 1;
-        }
-
-        @Override
-        public void remove() {
-            throw readOnly();
-        }
-
-        @Override
-        public void set(E e) {
-            throw readOnly();
-        }
-
-        @Override
-        public void add(E e) {
-            throw readOnly();
-        }
+        public int nextIndex() { return cursor - from; }
+        public int previousIndex() { return cursor - from - 1; }
+        public void remove() { throw readOnly(); }
+        public void set(E e) { throw readOnly(); }
+        public void add(E e) { throw readOnly(); }
     }
 
     private final class ReadOnlySubList extends AbstractList<E> implements RandomAccess {
         private final int from;
         private final int to;
 
-        ReadOnlySubList(int from, int to) {
-            this.from = from;
-            this.to = to;
-        }
-
-        /** {@inheritDoc} */
-        @Override
-        public E get(int index) {
-            if (index < 0 || index >= size()){
-                throw new IndexOutOfBoundsException(index);
-            }
+        ReadOnlySubList(int from, int to) { this.from = from; this.to = to; }
+        @Override public E get(int index) {
+            if (index < 0 || index >= size()) throw new IndexOutOfBoundsException(index);
             return PersistentArray.this.get(from + index);
         }
-
-        @Override
-        public java.util.List<E> subList(int fromIndex, int toIndex) {
+        @Override public int size() { return to - from; }
+        @Override public List<E> subList(int fromIndex, int toIndex) {
             if (fromIndex < 0 || toIndex > size() || fromIndex > toIndex) {
                 throw new IndexOutOfBoundsException("Range: " + fromIndex + ".." + toIndex);
             }
             return new ReadOnlySubList(from + fromIndex, from + toIndex);
         }
-
-        @Override
-        public ListIterator<E> listIterator(int start) {
-            if (start < 0 || start > size()) throw new IndexOutOfBoundsException("Index: " + start);
-            return new ReadOnlyIterator(from + start);
+        @Override public ListIterator<E> listIterator(int start) {
+            if (start < 0 || start > size()) throw new IndexOutOfBoundsException(start);
+            return new ReadOnlyIterator(from + start, from, to);
         }
-
-        @Override
-        public java.util.Iterator<E> iterator() {
-            return listIterator(0);
-        }
-
-        private final class ReadOnlyIterator implements ListIterator<E> {
-            private int cursor;
-
-            ReadOnlyIterator(int start) {
-                cursor = start;
-            }
-
-            @Override
-            public boolean hasNext() {
-                return cursor < size();
-            }
-
-            @Override
-            public E next() {
-                if (!hasNext()) {
-                    throw new NoSuchElementException();
-                }
-                return get(cursor++);
-            }
-
-            @Override
-            public boolean hasPrevious() {
-                return cursor > 0;
-            }
-
-            @Override
-            public E previous() {
-                if (!hasPrevious()){
-                    throw new NoSuchElementException();
-                }
-                return get(--cursor);
-            }
-
-            @Override
-            public int nextIndex() {
-                return cursor;
-            }
-
-            @Override
-            public int previousIndex() {
-                return cursor - 1;
-            }
-
-            @Override
-            public void remove() {
-                throw readOnly();
-            }
-
-            @Override
-            public void set(E e) {
-                throw readOnly();
-            }
-
-            @Override
-            public void add(E e) {
-                throw readOnly();
-            }
-        }
-
-        @Override
-        public int size() {
-            return to - from;
-        }
-
-        @Override
-        public E set(int index, E element) {
-            throw readOnly();
-        }
-
-        @Override
-        public void add(int index, E element) {
-            throw readOnly();
-        }
-
-        @Override
-        public E remove(int index) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean add(E e) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean addAll(Collection<? extends E> c) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean addAll(int index, Collection<? extends E> c) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean remove(Object o) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean removeAll(Collection<?> c) {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean retainAll(Collection<?> c) {
-            throw readOnly();
-        }
-
-        @Override
-        public void clear() {
-            throw readOnly();
-        }
-
-        @Override
-        public boolean removeIf(Predicate<? super E> filter) {
-            throw readOnly();
-        }
-
-        @Override
-        public void replaceAll(UnaryOperator<E> operator) {
-            throw readOnly();
-        }
-
-        @Override
-        public void sort(Comparator<? super E> c) {
-            throw readOnly();
-        }
+        @Override public java.util.Iterator<E> iterator() { return listIterator(0); }
+        @Override public E set(int i, E e) { throw readOnly(); }
+        @Override public void add(int i, E e) { throw readOnly(); }
+        @Override public E remove(int i) { throw readOnly(); }
+        @Override public boolean add(E e) { throw readOnly(); }
+        @Override public boolean addAll(Collection<? extends E> c) { throw readOnly(); }
+        @Override public boolean addAll(int i, Collection<? extends E> c) { throw readOnly(); }
+        @Override public boolean remove(Object o) { throw readOnly(); }
+        @Override public boolean removeAll(Collection<?> c) { throw readOnly(); }
+        @Override public boolean retainAll(Collection<?> c) { throw readOnly(); }
+        @Override public void clear() { throw readOnly(); }
+        @Override public boolean removeIf(Predicate<? super E> p) { throw readOnly(); }
+        @Override public void replaceAll(UnaryOperator<E> op) { throw readOnly(); }
+        @Override public void sort(Comparator<? super E> c) { throw readOnly(); }
     }
+
+    @Override public boolean add(E e) { throw readOnly(); }
+    @Override public void add(int i, E e) { throw readOnly(); }
+    @Override public E set(int i, E e) { throw readOnly(); }
+    @Override public E remove(int i) { throw readOnly(); }
+    @Override public boolean remove(Object o) { throw readOnly(); }
+    @Override public boolean addAll(Collection<? extends E> c) { throw readOnly(); }
+    @Override public boolean addAll(int i, Collection<? extends E> c) { throw readOnly(); }
+    @Override public boolean removeAll(Collection<?> c) { throw readOnly(); }
+    @Override public boolean retainAll(Collection<?> c) { throw readOnly(); }
+    @Override public void clear() { throw readOnly(); }
+    @Override public boolean removeIf(Predicate<? super E> p) { throw readOnly(); }
+    @Override public void replaceAll(UnaryOperator<E> op) { throw readOnly(); }
+    @Override public void sort(Comparator<? super E> c) { throw readOnly(); }
 }

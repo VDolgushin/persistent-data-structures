@@ -13,17 +13,17 @@ class PersistentLinkedListTest {
     @Test
     void keepsNeighboursAcrossEdits() {
         PersistentList<String> empty = new PersistentLinkedList<>();
-        var ac = empty.plus("А").plus("В");
-        var abc = ac.plus(1, "Б");
-        var result = abc.minus(1).with(1, "Г");
+        var ac = empty.plus("A").plus("C");
+        var abc = ac.plus(1, "B");
+        var result = abc.minus(1).with(1, "D");
 
         assertEquals(List.of(), empty);
-        assertEquals(List.of("А", "В"), ac);
-        assertEquals(List.of("А", "Б", "В"), abc);
-        assertEquals(List.of("А", "Г"), result);
-        assertThrows(IllegalStateException.class, () -> abc.minus(0));
-        assertThrows(IndexOutOfBoundsException.class, () -> result.plus(3, "Д"));
-        assertEquals(List.of("Г"), result.minus(0));
+        assertEquals(List.of("A", "C"), ac);
+        assertEquals(List.of("A", "B", "C"), abc);
+        assertEquals(List.of("A", "D"), result);
+        assertEquals(List.of("B", "C"), abc.minus(0));
+        assertThrows(IndexOutOfBoundsException.class, () -> result.plus(3, "E"));
+        assertEquals(List.of("D"), result.minus(0));
     }
 
     @Test
@@ -46,15 +46,27 @@ class PersistentLinkedListTest {
     }
 
     @Test
-    void staleEditsCannotWriteToPreviouslyUntouchedNodes() {
-        var old = new PersistentLinkedList<Integer>().plus(1).plus(2).plus(3);
-        var latest = old.with(2, 30);
-        assertThrows(IllegalStateException.class, () -> old.with(0, 10));
-        assertThrows(IllegalStateException.class, () -> old.plus(0, 0));
-        assertThrows(IllegalStateException.class, () -> old.minus(0));
-        assertEquals(List.of(1, 2, 3), old);
-        assertEquals(List.of(1, 2, 30), latest);
-        assertEquals(List.of(10, 2, 30), latest.with(0, 10));
+    void oldVersionsCanCreateIndependentBranches() {
+        var base = new PersistentLinkedList<Integer>().plus(1).plus(2).plus(3);
+        var firstBranch = base.with(2, 30);
+        var secondBranch = base.with(2, 300);
+        var thirdBranch = base.with(0, 10);
+        var insertedBranch = base.plus(1, 99);
+        var removedBranch = base.minus(1);
+
+        assertEquals(List.of(1, 2, 3), base);
+        assertEquals(List.of(1, 2, 30), firstBranch);
+        assertEquals(List.of(1, 2, 300), secondBranch);
+        assertEquals(List.of(10, 2, 3), thirdBranch);
+        assertEquals(List.of(1, 99, 2, 3), insertedBranch);
+        assertEquals(List.of(1, 3), removedBranch);
+
+        // A branch can itself be edited without changing its parent or siblings.
+        var nestedBranch = firstBranch.with(0, 11);
+        assertEquals(List.of(11, 2, 30), nestedBranch);
+        assertEquals(List.of(1, 2, 30), firstBranch);
+        assertEquals(List.of(1, 2, 300), secondBranch);
+        assertEquals(List.of(10, 2, 3), thirdBranch);
     }
 
     @Test

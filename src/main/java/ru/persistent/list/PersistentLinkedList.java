@@ -1,7 +1,8 @@
 package ru.persistent.list;
 
 import ru.persistent.array.PersistentList;
-import ru.persistent.internal.FatField;
+import ru.persistent.internal.BranchField;
+import ru.persistent.internal.VersionTimeline;
 
 import java.util.AbstractList;
 import java.util.Collection;
@@ -16,12 +17,12 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
- * A partially persistent doubly linked list with zero-based indices.
- * Each update to the latest version returns a new list. All earlier versions
+ * A fully persistent doubly linked list with zero-based indices.
+ * Each update from any retained version returns a new branch. All earlier versions
  * retain their contents. Elements may be {@code null}.
  * <p>Indexed access walks from the nearer end. Once the node is located, an
  * update writes a constant number of fields. Reading a field with {@code m}
- * recorded values takes O(log(m + 1)) time. Iterators follow one link at each
+ * recorded values takes O(log m) time; a branch write takes O(log m) time as well. Iterators follow one link at each
  * step and retain the version on which they were created. Standard list,
  * iterator and sub-list mutation methods throw {@link UnsupportedOperationException}.
  *
@@ -29,35 +30,35 @@ import java.util.function.UnaryOperator;
  */
 public final class PersistentLinkedList<E> extends AbstractList<E> implements PersistentList<E> {
     private static final class Node<E> {
-        final FatField<E> value;
-        final FatField<Node<E>> prev;
-        final FatField<Node<E>> next;
+        final BranchField<E> value;
+        final BranchField<Node<E>> prev;
+        final BranchField<Node<E>> next;
 
-        Node(long version, E element, Node<E> left, Node<E> right) {
-            value = new FatField<>(version, element);
-            prev = new FatField<>(version, left);
-            next = new FatField<>(version, right);
+        Node(VersionTimeline.Version version, E element, Node<E> left, Node<E> right) {
+            value = new BranchField<>(version, element);
+            prev = new BranchField<>(version, left);
+            next = new BranchField<>(version, right);
         }
     }
 
     private static final class Storage<E> {
-        final FatField<Node<E>> head = new FatField<>(0, null);
-        final FatField<Node<E>> tail = new FatField<>(0, null);
-        final FatField<Integer> size = new FatField<>(0, 0);
-        long latest;
+        final VersionTimeline timeline = new VersionTimeline();
+        final BranchField<Node<E>> head = new BranchField<>(timeline.root(), null);
+        final BranchField<Node<E>> tail = new BranchField<>(timeline.root(), null);
+        final BranchField<Integer> size = new BranchField<>(timeline.root(), 0);
     }
 
     private final Storage<E> storage;
-    private final long version;
+    private final VersionTimeline.Version version;
 
     /** Creates an empty list with its own version history. */
     public PersistentLinkedList() {
-        this(new Storage<>(), 0);
+        this(new Storage<>(), null);
     }
 
-    private PersistentLinkedList(Storage<E> storage, long version) {
+    private PersistentLinkedList(Storage<E> storage, VersionTimeline.Version version) {
         this.storage = storage;
-        this.version = version;
+        this.version = version == null ? storage.timeline.root() : version;
     }
 
     @Override public int size() {
@@ -86,11 +87,10 @@ public final class PersistentLinkedList<E> extends AbstractList<E> implements Pe
     }
 
     @Override public PersistentLinkedList<E> with(int index, E element) {
-        requireLatestVersion();
         Node<E> node = nodeAt(index);
-        long nextVersion = version + 1;
-        node.value.write(nextVersion, element);
-        return publish(nextVersion);
+        VersionTimeline.Version nextVersion = storage.timeline.child(version);
+        node.value.write(version, nextVersion, element);
+        return new PersistentLinkedList<>(storage, nextVersion);
     }
 
     @Override public PersistentLinkedList<E> plus(E element) {
@@ -98,46 +98,51 @@ public final class PersistentLinkedList<E> extends AbstractList<E> implements Pe
     }
 
     @Override public PersistentLinkedList<E> plus(int index, E element) {
-        requireLatestVersion();
-        int size = size();
-        checkPositionIndex(index, size);
-        Node<E> right = index == size ? null : nodeAt(index);
+        int currentSize = size();
+        checkPositionIndex(index, currentSize);
+        Node<E> right = index == currentSize ? null : nodeAt(index);
         Node<E> left = right == null ? storage.tail.read(version) : right.prev.read(version);
-        long nextVersion = version + 1;
+
+        VersionTimeline.Version nextVersion = storage.timeline.child(version);
         Node<E> inserted = new Node<>(nextVersion, element, left, right);
-        (left == null ? storage.head : left.next).write(nextVersion, inserted);
-        (right == null ? storage.tail : right.prev).write(nextVersion, inserted);
-        storage.size.write(nextVersion, size + 1);
-        return publish(nextVersion);
+        if (left == null) {
+            storage.head.write(version, nextVersion, inserted);
+        } else {
+            left.next.write(version, nextVersion, inserted);
+        }
+        if (right == null) {
+            storage.tail.write(version, nextVersion, inserted);
+        } else {
+            right.prev.write(version, nextVersion, inserted);
+        }
+        storage.size.write(version, nextVersion, currentSize + 1);
+        return new PersistentLinkedList<>(storage, nextVersion);
     }
 
     @Override public PersistentLinkedList<E> minus(int index) {
-        requireLatestVersion();
         Node<E> removed = nodeAt(index);
         Node<E> left = removed.prev.read(version);
         Node<E> right = removed.next.read(version);
-        long nextVersion = version + 1;
-        (left == null ? storage.head : left.next).write(nextVersion, right);
-        (right == null ? storage.tail : right.prev).write(nextVersion, left);
-        storage.size.write(nextVersion, size() - 1);
-        return publish(nextVersion);
+        VersionTimeline.Version nextVersion = storage.timeline.child(version);
+
+        if (left == null) {
+            storage.head.write(version, nextVersion, right);
+        } else {
+            left.next.write(version, nextVersion, right);
+        }
+        if (right == null) {
+            storage.tail.write(version, nextVersion, left);
+        } else {
+            right.prev.write(version, nextVersion, left);
+        }
+        storage.size.write(version, nextVersion, size() - 1);
+        return new PersistentLinkedList<>(storage, nextVersion);
     }
 
     private static void checkPositionIndex(int index, int size) {
         if (index < 0 || index > size) {
             throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size);
         }
-    }
-
-    private void requireLatestVersion() {
-        if (version != storage.latest) {
-            throw new IllegalStateException("Only the latest version can be modified");
-        }
-    }
-
-    private PersistentLinkedList<E> publish(long nextVersion) {
-        storage.latest = nextVersion;
-        return new PersistentLinkedList<>(storage, nextVersion);
     }
 
     @Override public Iterator<E> iterator() {
